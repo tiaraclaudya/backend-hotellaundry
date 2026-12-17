@@ -89,4 +89,50 @@ router.get('/me', requireAuth, async (req, res, next) => {
   }
 });
 
+const profileSchema = z.object({
+  name: z.string().min(2).optional(),
+  phone: z.string().optional().nullable(),
+  roomNumber: z.string().optional().nullable(),
+});
+
+const passwordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(6, 'Password baru minimal 6 karakter'),
+});
+
+router.put('/me', requireAuth, async (req, res, next) => {
+  try {
+    const data = profileSchema.parse(req.body);
+    const clean = (v) => (v === undefined ? undefined : v?.trim() || null);
+    const user = await prisma.user.update({
+      where: { id: req.user.id },
+      data: {
+        name: data.name?.trim(),
+        phone: clean(data.phone),
+        roomNumber: clean(data.roomNumber),
+      },
+    });
+    res.json({ user: publicUser(user) });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put('/me/password', requireAuth, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = passwordSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      return res.status(400).json({ message: 'Password saat ini salah' });
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await bcrypt.hash(newPassword, 10) },
+    });
+    res.json({ message: 'Password berhasil diubah' });
+  } catch (e) {
+    next(e);
+  }
+});
+
 module.exports = router;
